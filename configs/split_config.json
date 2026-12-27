@@ -1,0 +1,30 @@
+{
+  "map_name": "split",
+  "recording": {
+    "target_resolution": [1920, 1080],
+    "extract_fps": 2.0,
+    "minimap_settings_note": "In-game minimap MUST be set to Fixed (Rotate=Off) and Keep Player Centered=Off."
+  },
+  "minimap_crop_norm": {
+    "description": "Normalized [x1, y1, x2, y2] in [0, 1] for top-left minimap ROI; calibrate in M0.",
+    "box": [0.0, 0.0, 0.24, 0.38]
+  },
+  "hud_masks_norm": {
+    "description": "Black-out rectangles [x1, y1, x2, y2] applied to POV inputs to prevent shortcut learning.",
+    "boxes": [
+      [0.0, 0.0, 0.25, 0.40],
+      [0.32, 0.0, 0.68, 0.12],
+      [0.72, 0.0, 1.0, 0.26],
+      [0.0, 0.84, 1.0, 1.0]
+    ]
+  },
+  "model_input": {
+    "width": 384,
+    "height": 216,
+    "aspect_ratio_note": "Keep 16:9 ratio to preserve horizontal FOV geometry."
+  },
+  "drive_layout": {
+    "root_dir": "/content/drive/MyDrive/valorant-visual-localization",
+    "subdirs": ["raw", "datasets", "checkpoints", "outputs"]
+  }
+}

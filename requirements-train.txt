@@ -1,0 +1,6 @@
+# Training dependencies for M2/M3 on Google Colab GPU
+# Note: Colab provides PyTorch + CUDA pre-installed; keep torch unpinned here to avoid CUDA mismatch.
+-r requirements.txt
+timm>=1.0.0
+scikit-learn>=1.4.0
+Pillow>=10.0.0

@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Secrets & local overrides (Public repo safety)
+.env
+*.env
+*.local.json
+secrets/
+
+# Large media, datasets, and model weights (stored on Google Drive)
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.zip
+*.tar
+*.tar.gz
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+data/
+outputs/
+checkpoints/
+runs/
+
+# Jupyter / IDE / OS
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
