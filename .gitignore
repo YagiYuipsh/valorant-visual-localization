@@ -29,10 +29,10 @@ secrets/
 *.ckpt
 *.onnx
 *.safetensors
-data/
-outputs/
-checkpoints/
-runs/
+/data/
+/outputs/
+/checkpoints/
+/runs/
 
 # Jupyter / IDE / OS
 .ipynb_checkpoints/

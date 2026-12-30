@@ -2,17 +2,35 @@
   "map_name": "split",
   "recording": {
     "target_resolution": [1920, 1080],
+    "supported_aspect_ratio": [16, 9],
     "extract_fps": 2.0,
-    "minimap_settings_note": "In-game minimap MUST be set to Fixed (Rotate=Off) and Keep Player Centered=Off."
+    "minimap_fixed_orientation": "always_the_same",
+    "minimap_settings_note": "In-game minimap MUST be set to Rotate=Fixed, Fixed Orientation=Always The Same, and Keep Player Centered=Off."
   },
   "minimap_crop_norm": {
     "description": "Normalized [x1, y1, x2, y2] in [0, 1] for top-left minimap ROI; calibrate in M0.",
     "box": [0.0, 0.0, 0.24, 0.38]
   },
+  "minimap_extraction": {
+    "description": "Resolution-invariant parameters for temporal-median background subtraction and polar view-cone angle extraction.",
+    "bg_sample_frames": 80,
+    "icon_radius_ratio": 0.012,
+    "cone_r_in_ratio": 0.025,
+    "cone_r_out_ratio": 0.115,
+    "cone_half_window_deg": 45.0,
+    "angular_bins": 72,
+    "core_diff_offset": 35.0,
+    "cone_noise_floor": 5.0,
+    "red_marker_margin": 40.0,
+    "exclude_red_markers": true,
+    "max_step_norm": 0.18,
+    "min_confidence": 0.30,
+    "angle_convention": "image_atan2_rad: 0=+x(right), +pi/2=+y(down)"
+  },
   "hud_masks_norm": {
-    "description": "Black-out rectangles [x1, y1, x2, y2] applied to POV inputs to prevent shortcut learning.",
+    "description": "Black-out rectangles [x1, y1, x2, y2] applied to POV inputs to prevent shortcut learning (covers minimap + region callout text, top score/timer, top-right killfeed, bottom health/abilities/ammo).",
     "boxes": [
-      [0.0, 0.0, 0.25, 0.40],
+      [0.0, 0.0, 0.25, 0.42],
       [0.32, 0.0, 0.68, 0.12],
       [0.72, 0.0, 1.0, 0.26],
       [0.0, 0.84, 1.0, 1.0]
