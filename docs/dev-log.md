@@ -15,9 +15,9 @@
   1. `configs/split_config.json`：补充固定方向约定、分辨率无关的小地图时序背景差分与极坐标视野锥求角参数（`minimap_extraction`），并将左上角掩码下沿扩展至 `0.42` 以覆盖小地图下方区域名称白字。
   2. `src/capture/extract_frames.py`：实现基于真实时间戳（`CAP_PROP_POS_MSEC`）的流式/落盘视频抽帧器、16:9 比例校验与均匀采样接口。
   3. `src/data/hud_mask.py`：实现防 Shortcut Learning 的多矩形 HUD 黑框遮挡与 `384×216`（`INTER_AREA`）模型输入预处理，以及首帧 ROI/HUD 校准可视化叠加。
-  4. `src/minimap/extractor.py`：实现时序中值纯净底图重建、红色敌方标记抑制（兼容死斗模式）、亚像素圆心定位及 1D 环形匹配滤波求视野锥朝向角 `θ` 与置信度评分。
-  5. `src/minimap/verify.py`：提供一键式 M0 验收 CLI（输出轨迹+箭头俯视叠加图、`x/y/θ/conf` 时序平滑诊断图、ROI/HUD 校准图、抽样帧对比图与 `trajectory.csv`）。
-  6. `tests/test_minimap_and_mask.py`：新增合成小地图纹理/玩家图标/半透明视野锥/红点干扰几何还原单测、HUD 掩码全零不变量单测及临时视频抽帧单测。
+  4. `src/minimap/extractor.py`：实现时序中值纯净底图重建（`estimate_video_background`）、红色敌方标记抑制（兼容死斗模式）、亚像素圆心定位及 1D 环形匹配滤波求视野锥朝向角 `θ` 与置信度评分；提供 $O(1)$ 内存流式生成器 `iter_video_trajectory`（失效帧/超时自动重置位置先验）与在线步长稀疏缓冲 `_BoundedAuditSampler`，消除长视频全帧缓存的 OOM 隐患。
+  5. `src/minimap/verify.py`：提供一键式 M0 验收 CLI（输出轨迹+箭头俯视叠加图、剔除失效断点的连续帧 `x/y/θ/conf` 时序平滑诊断图、ROI/HUD 校准图、抽样帧对比图与 `trajectory.csv`），并在 `notebooks/colab_runner.ipynb` 支持按 `BRANCH` 切换特性分支验收。
+  6. `tests/test_minimap_and_mask.py`：新增合成小地图纹理/玩家图标/半透明视野锥/红点干扰几何还原单测、HUD 掩码全零不变量单测、2000 帧有界内存抽样不变量单测、死亡/黑屏跨图重生恢复单测及端到端视频管道单测。
   7. `.gitignore`：将 `data/` 修正为根目录锚定 `/data/`（及 `/outputs/`、`/checkpoints/`、`/runs/`），避免误忽略 `src/data/` 源码目录。
 
 <!-- 新记录请置顶，参考格式：

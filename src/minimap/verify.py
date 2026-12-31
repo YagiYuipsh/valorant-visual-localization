@@ -36,23 +36,26 @@ def compute_trajectory_summary(df: pd.DataFrame) -> dict[str, Any]:
             "status": "FAIL_EMPTY",
         }
 
-    valid_df = df[df["is_valid"]].copy()
+    valid_mask = df["is_valid"].to_numpy(dtype=bool)
+    valid_df = df[valid_mask].copy()
     valid_count = int(len(valid_df))
     valid_ratio = valid_count / float(total)
     median_conf = float(df["confidence"].median())
 
-    if valid_count >= 2:
-        dx = np.diff(valid_df["x_norm"].to_numpy())
-        dy = np.diff(valid_df["y_norm"].to_numpy())
-        dt = np.maximum(1e-3, np.diff(valid_df["timestamp_sec"].to_numpy()))
+    contig_pairs = (valid_mask[:-1] & valid_mask[1:]) if total >= 2 else np.zeros(0, dtype=bool)
+    if int(np.count_nonzero(contig_pairs)) >= 1:
+        x_arr = df["x_norm"].to_numpy(dtype=np.float64)
+        y_arr = df["y_norm"].to_numpy(dtype=np.float64)
+        t_arr = df["timestamp_sec"].to_numpy(dtype=np.float64)
+        th_arr = df["theta_deg"].to_numpy(dtype=np.float64)
+
+        dx = np.diff(x_arr)[contig_pairs]
+        dy = np.diff(y_arr)[contig_pairs]
+        dt = np.maximum(1e-3, np.diff(t_arr)[contig_pairs])
         pos_steps = np.hypot(dx, dy)
         speeds = pos_steps / dt
-        ang_steps = np.abs(
-            angular_diff_deg(
-                valid_df["theta_deg"].to_numpy()[1:],
-                valid_df["theta_deg"].to_numpy()[:-1],
-            )
-        )
+        ang_steps = np.abs(angular_diff_deg(th_arr[1:][contig_pairs], th_arr[:-1][contig_pairs]))
+
         med_pos_step = float(np.median(pos_steps))
         p95_pos_step = float(np.percentile(pos_steps, 95))
         p95_speed = float(np.percentile(speeds, 95))
@@ -176,11 +179,14 @@ def _plot_timeseries_diagnostics(
     axes[1].legend(loc="upper right")
     axes[1].grid(True, linestyle="--", alpha=0.35)
 
-    pos_step = np.zeros(len(df), dtype=np.float64)
-    ang_step = np.zeros(len(df), dtype=np.float64)
+    pos_step = np.full(len(df), np.nan, dtype=np.float64)
+    ang_step = np.full(len(df), np.nan, dtype=np.float64)
     if len(df) >= 2:
-        pos_step[1:] = np.hypot(np.diff(df["x_norm"]), np.diff(df["y_norm"]))
-        ang_step[1:] = np.abs(angular_diff_deg(df["theta_deg"].to_numpy()[1:], df["theta_deg"].to_numpy()[:-1]))
+        contig = valid[:-1] & valid[1:]
+        raw_pos = np.hypot(np.diff(df["x_norm"]), np.diff(df["y_norm"]))
+        raw_ang = np.abs(angular_diff_deg(df["theta_deg"].to_numpy()[1:], df["theta_deg"].to_numpy()[:-1]))
+        pos_step[1:] = np.where(contig, raw_pos, np.nan)
+        ang_step[1:] = np.where(contig, raw_ang, np.nan)
 
     ax_step_ang = axes[2].twinx()
     axes[2].plot(t, pos_step, color="#0891b2", lw=1.2, label="||d_xy||")

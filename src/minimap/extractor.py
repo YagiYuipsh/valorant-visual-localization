@@ -5,13 +5,13 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Iterator, Sequence
 
 import cv2
 import numpy as np
 import pandas as pd
 
-from src.capture.extract_frames import iter_sampled_frames, sample_uniform_frames
+from src.capture.extract_frames import FrameRecord, iter_sampled_frames, sample_uniform_frames
 from src.config import load_config, norm_box_to_pixels
 
 
@@ -86,7 +86,7 @@ def extract_minimap_pose(
     angular_bins = int(cfg_params.get("angular_bins", 72))
     core_diff_offset = float(cfg_params.get("core_diff_offset", 35.0))
     cone_noise_floor = float(cfg_params.get("cone_noise_floor", 5.0))
-    red_marker_margin = float(cfg_params.get("red_marker_margin", 65.0))
+    red_marker_margin = float(cfg_params.get("red_marker_margin", 40.0))
     exclude_red_markers = bool(cfg_params.get("exclude_red_markers", True))
     max_step_norm = float(cfg_params.get("max_step_norm", 0.18))
     min_confidence = float(cfg_params.get("min_confidence", 0.30))
@@ -257,34 +257,95 @@ def extract_minimap_pose(
     )
 
 
-def extract_video_trajectory(
+class _BoundedAuditSampler:
+    """Online stride-thinning buffer keeping O(max_samples) frames across streams of arbitrary length."""
+
+    def __init__(self, max_samples: int) -> None:
+        self.max_samples = max(0, int(max_samples))
+        self._cap = 2 * max(self.max_samples, 4)
+        self._stride = 1
+        self._kept: list[tuple[int, np.ndarray]] = []
+        self._last: tuple[int, np.ndarray] | None = None
+
+    @property
+    def buffered_count(self) -> int:
+        """Return number of distinct frames currently retained in memory."""
+        extra = (
+            1
+            if (self._last is not None and (not self._kept or self._kept[-1][0] != self._last[0]))
+            else 0
+        )
+        return len(self._kept) + extra
+
+    def observe(self, row_idx: int, frame_bgr: np.ndarray) -> None:
+        if self.max_samples <= 0:
+            return
+        self._last = (row_idx, frame_bgr)
+        if row_idx % self._stride == 0:
+            self._kept.append((row_idx, frame_bgr))
+            if len(self._kept) > self._cap:
+                self._kept = self._kept[::2]
+                self._stride *= 2
+
+    def finalize(self, rows: Sequence[dict[str, Any]]) -> list[tuple[dict[str, Any], np.ndarray]]:
+        if self.max_samples <= 0 or not self._kept:
+            return []
+        candidates = list(self._kept)
+        if self._last is not None and candidates[-1][0] != self._last[0]:
+            candidates.append(self._last)
+
+        pick_indices = np.linspace(
+            0,
+            len(candidates) - 1,
+            num=min(self.max_samples, len(candidates)),
+            dtype=int,
+        )
+        result: list[tuple[dict[str, Any], np.ndarray]] = []
+        seen: set[int] = set()
+        for idx in pick_indices.tolist():
+            if idx not in seen:
+                seen.add(idx)
+                row_i, frame = candidates[idx]
+                result.append((rows[row_i], frame))
+        return result
+
+
+def estimate_video_background(
     video_path: str | Path,
     config: dict[str, Any] | None = None,
-    extract_fps: float | None = None,
-    max_frames: int | None = None,
-    audit_samples: int = 6,
-) -> tuple[pd.DataFrame, np.ndarray, list[tuple[dict[str, Any], np.ndarray]]]:
-    """Run two-pass background modeling + pose extraction across a gameplay video.
-
-    Returns:
-        (trajectory_df, clean_minimap_bg_bgr, audit_frames_with_rows)
-    """
+    num_samples: int | None = None,
+) -> np.ndarray:
+    """Reconstruct a clean static minimap background by uniformly sampling crops across a video."""
     cfg = config if config is not None else load_config()
     crop_box = cfg["minimap_crop_norm"]["box"]
     ext_params = cfg.get("minimap_extraction", {})
-    bg_samples = int(ext_params.get("bg_sample_frames", 80))
-    fps = float(extract_fps if extract_fps is not None else cfg["recording"]["extract_fps"])
-    expected_aspect = tuple(cfg["recording"].get("supported_aspect_ratio", [16, 9]))
+    bg_samples = int(num_samples if num_samples is not None else ext_params.get("bg_sample_frames", 80))
 
-    # Pass 1: Temporal median static minimap background.
     uniform_frames = sample_uniform_frames(video_path, num_samples=bg_samples)
     bg_crops = [crop_minimap(f, crop_box) for f in uniform_frames]
-    background_bgr = build_median_background(bg_crops)
+    del uniform_frames
+    return build_median_background(bg_crops)
 
-    # Pass 2: Timestamp-aligned pose extraction.
-    rows: list[dict[str, Any]] = []
-    cached_records: list[tuple[int, np.ndarray]] = []
+
+def iter_video_trajectory(
+    video_path: str | Path,
+    config: dict[str, Any] | None = None,
+    background_bgr: np.ndarray | None = None,
+    extract_fps: float | None = None,
+    max_frames: int | None = None,
+) -> Iterator[tuple[FrameRecord, MinimapPose]]:
+    """Stream (FrameRecord, MinimapPose) pairs across a video with O(1) frame memory."""
+    cfg = config if config is not None else load_config()
+    crop_box = cfg["minimap_crop_norm"]["box"]
+    ext_params = cfg.get("minimap_extraction", {})
+    fps = float(extract_fps if extract_fps is not None else cfg["recording"]["extract_fps"])
+    expected_aspect = tuple(cfg["recording"].get("supported_aspect_ratio", [16, 9]))
+    max_prior_gap_sec = float(ext_params.get("max_prior_gap_sec", 2.5))
+
+    bg_bgr = background_bgr if background_bgr is not None else estimate_video_background(video_path, config=cfg)
+
     prev_xy: tuple[float, float] | None = None
+    prev_valid_ts: float | None = None
 
     for rec in iter_sampled_frames(
         video_path,
@@ -292,28 +353,55 @@ def extract_video_trajectory(
         expected_aspect=(int(expected_aspect[0]), int(expected_aspect[1])),
         max_frames=max_frames,
     ):
+        if prev_valid_ts is not None and (rec.timestamp_sec - prev_valid_ts) > max_prior_gap_sec:
+            prev_xy = None
+
         mm_crop = crop_minimap(rec.frame_bgr, crop_box)
-        pose = extract_minimap_pose(mm_crop, background_bgr, params=ext_params, prev_xy=prev_xy)
+        pose = extract_minimap_pose(mm_crop, bg_bgr, params=ext_params, prev_xy=prev_xy)
         if pose.is_valid:
             prev_xy = (pose.x_norm, pose.y_norm)
+            prev_valid_ts = rec.timestamp_sec
+        else:
+            prev_xy = None
 
+        yield rec, pose
+
+
+def extract_video_trajectory(
+    video_path: str | Path,
+    config: dict[str, Any] | None = None,
+    extract_fps: float | None = None,
+    max_frames: int | None = None,
+    audit_samples: int = 6,
+    background_bgr: np.ndarray | None = None,
+) -> tuple[pd.DataFrame, np.ndarray, list[tuple[dict[str, Any], np.ndarray]]]:
+    """Run two-pass background modeling + bounded-memory pose extraction across a gameplay video.
+
+    Returns:
+        (trajectory_df, clean_minimap_bg_bgr, audit_frames_with_rows)
+    """
+    cfg = config if config is not None else load_config()
+    bg_bgr = background_bgr if background_bgr is not None else estimate_video_background(video_path, config=cfg)
+
+    rows: list[dict[str, Any]] = []
+    sampler = _BoundedAuditSampler(max_samples=audit_samples)
+
+    for rec, pose in iter_video_trajectory(
+        video_path=video_path,
+        config=cfg,
+        background_bgr=bg_bgr,
+        extract_fps=extract_fps,
+        max_frames=max_frames,
+    ):
         row = {
             "sample_idx": rec.sample_idx,
             "raw_frame_idx": rec.raw_frame_idx,
             "timestamp_sec": rec.timestamp_sec,
             **pose.to_dict(),
         }
+        row_idx = len(rows)
         rows.append(row)
-        cached_records.append((rec.sample_idx, rec.frame_bgr))
+        sampler.observe(row_idx, rec.frame_bgr)
 
     df = pd.DataFrame(rows)
-    audit_list: list[tuple[dict[str, Any], np.ndarray]] = []
-    if rows and audit_samples > 0:
-        pick_indices = np.linspace(0, len(rows) - 1, num=min(audit_samples, len(rows)), dtype=int)
-        seen: set[int] = set()
-        for i in pick_indices.tolist():
-            if i not in seen:
-                seen.add(i)
-                audit_list.append((rows[i], cached_records[i][1]))
-
-    return df, background_bgr, audit_list
+    return df, bg_bgr, sampler.finalize(rows)

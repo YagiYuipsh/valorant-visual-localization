@@ -13,11 +13,13 @@ import numpy as np
 from src.config import load_config, norm_box_to_pixels
 from src.data.hud_mask import apply_hud_masks, prepare_pov_input
 from src.minimap.extractor import (
+    _BoundedAuditSampler,
     angular_diff_deg,
     build_median_background,
     extract_minimap_pose,
+    extract_video_trajectory,
 )
-from src.minimap.verify import run_m0_verification
+from src.minimap.verify import compute_trajectory_summary, run_m0_verification
 
 
 def _make_synthetic_minimap_bg(width: int = 320, height: int = 340) -> np.ndarray:
@@ -224,6 +226,81 @@ class TestM0EndToEndPipeline(unittest.TestCase):
                 fpath = out_dir / expected_file
                 self.assertTrue(fpath.exists(), f"Missing expected M0 output: {expected_file}")
                 self.assertGreater(fpath.stat().st_size, 0)
+
+    def test_bounded_audit_sampler_caps_memory_across_long_stream(self) -> None:
+        sampler = _BoundedAuditSampler(max_samples=6)
+        zero_sampler = _BoundedAuditSampler(max_samples=0)
+        dummy_frame = np.zeros((16, 16, 3), dtype=np.uint8)
+        rows = [{"sample_idx": i} for i in range(2000)]
+
+        peak_buffered = 0
+        for i in range(2000):
+            sampler.observe(i, dummy_frame)
+            zero_sampler.observe(i, dummy_frame)
+            peak_buffered = max(peak_buffered, sampler.buffered_count)
+            self.assertEqual(zero_sampler.buffered_count, 0)
+
+        # Memory invariant: never exceed 2 * max_samples + 1 frames regardless of stream length
+        self.assertLessEqual(peak_buffered, 13)
+        self.assertEqual(zero_sampler.finalize(rows), [])
+
+        picked = sampler.finalize(rows)
+        self.assertEqual(len(picked), 6)
+        picked_indices = [r["sample_idx"] for r, _ in picked]
+        self.assertEqual(picked_indices[0], 0)
+        self.assertEqual(picked_indices[-1], 1999)
+        self.assertEqual(picked_indices, sorted(set(picked_indices)))
+
+    def test_respawn_after_invalid_gap_resets_prior_and_contiguous_summary(self) -> None:
+        cfg = load_config()
+        vid_w, vid_h = 1280, 720
+        mx1, my1, mx2, my2 = norm_box_to_pixels(cfg["minimap_crop_norm"]["box"], vid_w, vid_h)
+        mm_bg = _make_synthetic_minimap_bg(mx2 - mx1, my2 - my1)
+
+        with tempfile.TemporaryDirectory() as tmp_str:
+            video_path = Path(tmp_str) / "respawn_gap.avi"
+            fourcc = cv2.VideoWriter_fourcc(*"MJPG")
+            writer = cv2.VideoWriter(str(video_path), fourcc, 4.0, (vid_w, vid_h))
+            self.assertTrue(writer.isOpened())
+
+            try:
+                # 40 frames @ 4 fps (10s), sampled @ 2 fps -> 20 frames:
+                # sampled frames 0..8 near (0.25, 0.30), 9..10 blackout (invalid), 11..19 respawned near (0.75, 0.74)
+                for raw_i in range(40):
+                    frame = np.full((vid_h, vid_w, 3), 85, dtype=np.uint8)
+                    if 18 <= raw_i <= 21:
+                        # Blackout / death screen: minimap shows static background without player
+                        frame[my1:my2, mx1:mx2] = mm_bg
+                    elif raw_i < 18:
+                        x_n = 0.24 + 0.004 * raw_i
+                        mm_crop = _render_player_on_minimap(mm_bg, x_n, 0.30, 0.0)
+                        frame[my1:my2, mx1:mx2] = mm_crop
+                    else:
+                        x_n = 0.72 + 0.003 * (raw_i - 22)
+                        mm_crop = _render_player_on_minimap(mm_bg, x_n, 0.74, -90.0)
+                        frame[my1:my2, mx1:mx2] = mm_crop
+                    writer.write(frame)
+            finally:
+                writer.release()
+
+            df, _, audit_list = extract_video_trajectory(
+                video_path=video_path,
+                config=cfg,
+                extract_fps=2.0,
+                audit_samples=0,
+                background_bgr=mm_bg,
+            )
+            self.assertEqual(audit_list, [])
+            # Invalid blackout frames must be flagged invalid
+            self.assertFalse(bool(df.iloc[9]["is_valid"]))
+            # Post-respawn frames must snap cleanly to (0.72+, 0.74) without getting stuck near 0.30
+            post_valid = df.iloc[12:]
+            self.assertTrue(bool(post_valid["is_valid"].all()))
+            self.assertLess(abs(float(post_valid.iloc[0]["y_norm"]) - 0.74), 0.02)
+
+            summary = compute_trajectory_summary(df)
+            # Contiguous valid step metric must exclude the cross-map jump across the invalid gap
+            self.assertLess(summary["p95_pos_step_norm"], 0.05)
 
 
 if __name__ == "__main__":
