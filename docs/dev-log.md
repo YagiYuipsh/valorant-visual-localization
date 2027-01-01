@@ -6,6 +6,17 @@
 
 ---
 
+## DEV-002 · 2026-12-31 · M1 方法 A（Direct Stream）：单帧独立流式打包与覆盖度验收管线
+
+- **开发代号**：`DEV-002`
+- **关联分支**：`feat/DEV-002-m1-direct-stream`
+- **需求背景**：在 M0 基础上实现里程碑 M1 的零时序假设基准管线（方法 A），将独立录制的 `train` / `val` / `test_dm` 视频在严格防泄漏校验下逐帧提取 `(x, y, θ)`、遮挡全部 HUD 并流式打包为单个 `dataset_v1.zip` + `metadata.csv`，同时支持无实机视频时的合成伪 3D 基准评测。
+- **核心改动**：
+  1. `src/data/split_guard.py`：实现规范路径 + SHA-256 头/中/尾内容指纹双重防泄漏门禁，严禁同一视频（含重命名副本）跨 `train` / `val` / `test_dm` 混用。
+  2. `src/data/build_dataset.py`：实现 $O(1)$ 图像内存开销的单遍流式打包器 `build_direct_stream_dataset`（逐视频独立中值底图、低置信度与单步异常高速跳变剔除、内存直写 `384×216` 无 HUD JPEG 至 `dataset_v1.zip`）。
+  3. `src/data/inspect_dataset.py`：支持直接读取 `dataset_v1.zip` 导出 2D 空间覆盖热力图、`-180°~180°` 朝向覆盖直方图、分形熵/圆周合力长度指标及打包后 HUD 零泄漏抽检拼图。
+  4. `src/capture/synth_benchmark.py` & `tests/test_m1_dataset.py`：构建含驻留过采样、死斗密集红点、视野锥局部眩光衰减、死亡黑屏跨图重生与 HUD 作弊色条的三段合成基准视频生成器及真值误差定量核验单测。
+
 ## DEV-001 · 2026-12-30 · M0 视频抽帧、小地图时序背景差分真值提取与 ROI/HUD 验收管线
 
 - **开发代号**：`DEV-001`
