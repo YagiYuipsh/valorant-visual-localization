@@ -6,6 +6,16 @@
 
 ---
 
+## DEV-003 · 2026-12-31 · M1 方法 B（Kinematic Refined）：金标准底图共享与分段零相位 SE(2) 运动学真值精修管线
+
+- **开发代号**：`DEV-003`
+- **关联分支**：`feat/DEV-003-m1-kinematic-refined`
+- **需求背景**：针对小地图有效像素较低（量化抖动）以及死斗模式密集红点/刷新热点污染底图与半透明视野锥局部眩光丢帧问题，从 M0 分叉实现高精度真值精修版 M1 打包管线（方法 B）。
+- **核心改动**：
+  1. `src/minimap/kinematic_smoother.py`：实现跨视频金标准静态底图构建（`build_golden_reference_background`）与曝光鲁棒对齐（`align_background_exposure`），以及分段零相位 $SE(2)$ 精修器 `refine_pose_sequence`（含短暂视野锥衰减帧恢复、单帧跳变尖峰剔除、按死亡/跨图重生切分连续 `tracklet_id`、5 点 Hampel 滤波，以及对称邻域 + 置信度自适应门控的 $\mathbb{R}^2 \times S^1$ 双向零相位平滑，既压制眩光抖动又消除急转弯弦收缩与端点滞后）。
+  2. `src/data/build_dataset.py`：采用双遍 $O(1)$ 图像内存架构（Pass 1 轻量提取标量轨迹并完成运动学精修，Pass 2 仅将有效帧编码 `384×216` 无 HUD JPEG 流式写入 `dataset_v1.zip`，同时在 `metadata.csv` 保留 `raw_*` 与精修真值供双向审计）。
+  3. `src/data/split_guard.py`、`src/data/inspect_dataset.py`、`src/capture/synth_benchmark.py` & `tests/test_m1_dataset.py`：配套跨视频内容指纹防泄漏校验、覆盖度审计与 $\pm 180^\circ$ 分支切口平滑/丢帧恢复单测。
+
 ## DEV-001 · 2026-12-30 · M0 视频抽帧、小地图时序背景差分真值提取与 ROI/HUD 验收管线
 
 - **开发代号**：`DEV-001`

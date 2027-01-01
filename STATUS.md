@@ -1,17 +1,17 @@
 # Project Status — valorant-visual-localization
 
-> 最后更新：2026-12-30
+> 最后更新：2026-12-31
 
 ## Current Stage
 
-**M0：2 分钟管道试水（`DEV-001` 代码已就绪，待实机视频验收）**
+**M1 实验分支 B：金标准底图共享 + 分段零相位 $SE(2)$ 运动学真值精修（`feat/DEV-003-m1-kinematic-refined`，基于 M0 `8ad4786`）**
 
-- 已完成 GitHub 远端关联（`origin/main`）与本地 `.venv` CPU 环境搭建。
-- 已在 `feat/DEV-001-m0-minimap-pipeline` 实现完整 M0 抽帧、小地图时序中值背景差分 + 极坐标视野锥 `(x, y, θ)` 提取、ROI/HUD 黑框校准预览与可视化证伪验收 CLI（`python -m src.minimap.verify`）。
-- 已通过合成小地图八方向几何、红点敌方干扰抑制、HUD 掩码全零不变量及端到端视频管道单元测试。
+- 已完成 M0 有界内存流式轨迹提取与失效断点重置（`DEV-001`）。
+- 已在本分支实现 **M1 方法 B（Kinematic Refined）**：跨视频共享 `train` 金标准静态底图（消除死斗红点/刷新热点底图鬼影）、短暂视野锥衰减丢帧恢复、单步跳变尖峰剔除、按死亡/重生切分连续 `tracklet_id` 及对称邻域置信度自适应 $\mathbb{R}^2 \times S^1$ 双向零相位平滑。
+- 已通过 $\pm 180^\circ$ 分支切口平滑与合成基准端到端验收单测（16/16 通过）。
 
 ## Next Immediate Steps
 
-1. 录制一段 ~2 分钟 **Split** 单人自定义跑图视频（`16:9`，`Rotate=Fixed` + `Fixed Orientation=Always The Same` + `Keep Player Centered=Off`，关闭开局屏障），放入本地 `data/raw/`。
-2. 运行 `.venv\Scripts\python.exe -m src.minimap.verify` 检查生成的 `roi_hud_calibration.png`、`trajectory_overlay.png` 与 `timeseries_diagnostics.png`，确认通过 M0 证伪门禁。
-3. 确认验收无误后提交并 `--no-ff` 合并 `DEV-001`，进入 **M1（正式三段录像采集与 `dataset_v1.zip` 流式打包）**。
+1. 与 `DEV-002`（单帧直出基准）及 `DEV-004`（静止去重 + 空间朝向均衡 + 因果时序索引）横向对比后，择优或融合定版 M1 主线。
+2. 录制实机 **Split** 三段视频生成高精度真值 `dataset_v1.zip`。
+3. 进入 **M2（Colab GPU 视觉定位训练与同域/死斗跨域评测）**。
